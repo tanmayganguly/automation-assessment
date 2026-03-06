@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Distributed Crawler Architecture</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --bg:        #0a0c14;
+    --surface:   #111420;
+    --border:    #1e2540;
+    --accent1:   #4f8ef7;
+    --accent2:   #7c5cfc;
+    --accent3:   #38e8c6;
+    --accent4:   #f7a94f;
+    --accent5:   #e85050;
+    --accent6:   #60d875;
+    --text:      #c8d4f0;
+    --dim:       #5a6585;
+    --glow1: rgba(79,142,247,.25);
+    --glow2: rgba(124,92,252,.25);
+    --glow3: rgba(56,232,198,.2);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── GRID BACKGROUND ─────────────────────────────────────── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(79,142,247,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(79,142,247,.04) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 40px 32px 80px;
+  }
+
+  /* ── HEADER ──────────────────────────────────────────────── */
+  header {
+    text-align: center;
+    margin-bottom: 56px;
+  }
+  header .eyebrow {
+    font-size: 11px;
+    letter-spacing: .25em;
+    color: var(--accent1);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(28px, 4vw, 48px);
+    font-weight: 800;
+    background: linear-gradient(135deg, var(--accent1) 0%, var(--accent2) 50%, var(--accent3) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.15;
+  }
+  header p {
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--dim);
+    max-width: 560px;
+    margin-inline: auto;
+  }
+
+  /* ── LEGEND ──────────────────────────────────────────────── */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    margin-bottom: 48px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--dim);
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+  }
+  .legend-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* ── DIAGRAM CANVAS ──────────────────────────────────────── */
+  .diagram {
+    display: grid;
+    grid-template-rows: auto auto auto auto auto;
+    gap: 0;
+    position: relative;
+  }
+
+  /* ── TIER LABELS ─────────────────────────────────────────── */
+  .tier {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    margin-bottom: 24px;
+    position: relative;
+  }
+  .tier-label {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 20px;
+    font-size: 10px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--dim);
+    writing-mode: horizontal-tb;
+    white-space: nowrap;
+  }
+  .tier-content {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-start;
+    padding: 20px;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    background: rgba(17,20,32,.6);
+    position: relative;
+  }
+  .tier-content::before {
+    content: attr(data-tier);
+    position: absolute;
+    top: -10px;
+    left: 16px;
+    font-size: 10px;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--dim);
+    background: var(--surface);
+    padding: 0 8px;
+  }
+
+  /* ── NODE CARDS ──────────────────────────────────────────── */
+  .node {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    min-width: 140px;
+    transition: transform .2s, box-shadow .2s;
+    cursor: default;
+    position: relative;
+    overflow: hidden;
+  }
+  .node::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  .node:hover { transform: translateY(-2px); }
+  .node:hover::after { opacity: 1; }
+
+  .node-icon { font-size: 22px; line-height: 1; }
+  .node-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .node-desc {
+    font-size: 10px;
+    color: var(--dim);
+    line-height: 1.4;
+  }
+  .node-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .tag {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+
+  /* Color themes per node type */
+  .node.blue   { border-color: rgba(79,142,247,.4);  }
+  .node.blue::after   { background: radial-gradient(circle at 50% 0%, var(--glow1), transparent 70%); }
+  .node.blue .node-icon, .node.blue .tag { color: var(--accent1); }
+  .node.blue .tag { border-color: rgba(79,142,247,.3); background: rgba(79,142,247,.08); }
+  .node.blue:hover { box-shadow: 0 8px 32px rgba(79,142,247,.2); }
+
+  .node.purple { border-color: rgba(124,92,252,.4); }
+  .node.purple::after { background: radial-gradient(circle at 50% 0%, var(--glow2), transparent 70%); }
+  .node.purple .node-icon, .node.purple .tag { color: var(--accent2); }
+  .node.purple .tag { border-color: rgba(124,92,252,.3); background: rgba(124,92,252,.08); }
+  .node.purple:hover { box-shadow: 0 8px 32px rgba(124,92,252,.2); }
+
+  .node.teal   { border-color: rgba(56,232,198,.4); }
+  .node.teal::after { background: radial-gradient(circle at 50% 0%, var(--glow3), transparent 70%); }
+  .node.teal .node-icon, .node.teal .tag { color: var(--accent3); }
+  .node.teal .tag { border-color: rgba(56,232,198,.3); background: rgba(56,232,198,.08); }
+  .node.teal:hover { box-shadow: 0 8px 32px rgba(56,232,198,.15); }
+
+  .node.amber  { border-color: rgba(247,169,79,.4); }
+  .node.amber::after { background: radial-gradient(circle at 50% 0%, rgba(247,169,79,.15), transparent 70%); }
+  .node.amber .node-icon, .node.amber .tag { color: var(--accent4); }
+  .node.amber .tag { border-color: rgba(247,169,79,.3); background: rgba(247,169,79,.08); }
+  .node.amber:hover { box-shadow: 0 8px 32px rgba(247,169,79,.15); }
+
+  .node.red    { border-color: rgba(232,80,80,.4); }
+  .node.red::after { background: radial-gradient(circle at 50% 0%, rgba(232,80,80,.15), transparent 70%); }
+  .node.red .node-icon, .node.red .tag { color: var(--accent5); }
+  .node.red .tag { border-color: rgba(232,80,80,.3); background: rgba(232,80,80,.08); }
+  .node.red:hover { box-shadow: 0 8px 32px rgba(232,80,80,.15); }
+
+  .node.green  { border-color: rgba(96,216,117,.4); }
+  .node.green::after { background: radial-gradient(circle at 50% 0%, rgba(96,216,117,.15), transparent 70%); }
+  .node.green .node-icon, .node.green .tag { color: var(--accent6); }
+  .node.green .tag { border-color: rgba(96,216,117,.3); background: rgba(96,216,117,.08); }
+  .node.green:hover { box-shadow: 0 8px 32px rgba(96,216,117,.15); }
+
+  /* ── CONNECTOR ARROWS ─────────────────────────────────────── */
+  .arrows-svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 10;
+  }
+
+  /* ── TIER CONNECTORS (visual lines between tiers) ─────────── */
+  .connector-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 32px;
+    margin: -4px 0;
+    position: relative;
+    z-index: 5;
+  }
+  .connector-line {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+  .connector-line .shaft {
+    width: 2px;
+    height: 28px;
+    background: linear-gradient(to bottom, var(--border), var(--border));
+    position: relative;
+  }
+  .connector-line .arrowhead {
+    width: 0; height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 8px solid var(--border);
+  }
+  .connector-line.accent .shaft { background: var(--accent1); }
+  .connector-line.accent .arrowhead { border-top-color: var(--accent1); }
+
+  /* ── WORKER SCALING ───────────────────────────────────────── */
+  .worker-group {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    position: relative;
+  }
+  .worker-stack {
+    position: relative;
+  }
+  .worker-stack .node:nth-child(2) {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    z-index: -1;
+    opacity: .5;
+  }
+  .worker-stack .node:nth-child(3) {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: -2;
+    opacity: .25;
+  }
+  .scale-badge {
+    background: rgba(79,142,247,.15);
+    border: 1px solid rgba(79,142,247,.3);
+    color: var(--accent1);
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-top: auto;
+    margin-bottom: 6px;
+    white-space: nowrap;
+  }
+
+  /* ── FAILOVER CALLOUT ─────────────────────────────────────── */
+  .failover-box {
+    border: 1px dashed rgba(232,80,80,.4);
+    border-radius: 10px;
+    padding: 14px 18px;
+    background: rgba(232,80,80,.04);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .failover-box h3 {
+    font-size: 11px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--accent5);
+    font-family: 'Syne', sans-serif;
+  }
+  .failover-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .failover-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--dim);
+    background: rgba(17,20,32,.8);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+  .failover-item span.icon { font-size: 14px; }
+
+  /* ── FLOW ANNOTATIONS ─────────────────────────────────────── */
+  .flow-label {
+    position: absolute;
+    font-size: 9px;
+    color: var(--dim);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    background: var(--bg);
+    padding: 0 6px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  /* ── FULL DIAGRAM SVG ─────────────────────────────────────── */
+  .diagram-wrapper {
+    position: relative;
+    width: 100%;
+  }
+
+  /* ── DATA FLOW SECTION ────────────────────────────────────── */
+  .flow-section {
+    margin-top: 48px;
+  }
+  .flow-section h2 {
+    font-family: 'Syne', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .flow-section h2::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .flow-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+  .flow-step {
+    display: flex;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    align-items: flex-start;
+  }
+  .step-num {
+    font-family: 'Syne', sans-serif;
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--border);
+    line-height: 1;
+    flex-shrink: 0;
+    min-width: 28px;
+  }
+  .step-body h4 {
+    font-size: 12px;
+    color: #fff;
+    margin-bottom: 4px;
+  }
+  .step-body p { font-size: 11px; color: var(--dim); line-height: 1.5; }
+
+  /* Pulse animations on key nodes */
+  @keyframes pulse-blue {
+    0%,100% { box-shadow: 0 0 0 0 rgba(79,142,247,0); }
+    50%      { box-shadow: 0 0 0 6px rgba(79,142,247,.15); }
+  }
+  @keyframes pulse-teal {
+    0%,100% { box-shadow: 0 0 0 0 rgba(56,232,198,0); }
+    50%      { box-shadow: 0 0 0 6px rgba(56,232,198,.12); }
+  }
+  .node.pulse-blue { animation: pulse-blue 3s infinite; }
+  .node.pulse-teal { animation: pulse-teal 3s infinite 1.5s; }
+
+  /* Animated data flow dots on connectors */
+  @keyframes flow-dot {
+    0%   { transform: translateY(0);   opacity: 1; }
+    80%  { transform: translateY(28px); opacity: 1; }
+    100% { transform: translateY(28px); opacity: 0; }
+  }
+  .connector-line .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent1);
+    position: absolute;
+    left: -2px; top: 0;
+    animation: flow-dot 2s infinite;
+  }
+  .connector-line:nth-child(2) .dot { animation-delay: .4s; }
+  .connector-line:nth-child(3) .dot { animation-delay: .8s; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── HEADER ──────────────────────────────────────────── -->
+  <header>
+    <div class="eyebrow">Task 4 — System Architecture</div>
+    <h1>Distributed Crawler<br>& Automation Platform</h1>
+    <p>Message-queued worker architecture with horizontal scaling,
+       SQL persistence, microservice monitoring, and automated failover.</p>
+  </header>
+
+  <!-- ── LEGEND ─────────────────────────────────────────── -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent1)"></div>Ingestion / API</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent2)"></div>Message Queue</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent3)"></div>Worker Nodes</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent4)"></div>Storage / DB</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent6)"></div>Monitoring</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent5)"></div>Failover / HA</div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       TIER 1 — CLIENTS / API GATEWAY
+  ══════════════════════════════════════════════════════════ -->
+  <div class="tier">
+    <div class="tier-label">Clients</div>
+    <div class="tier-content" data-tier="Ingestion Layer">
+      <div class="node blue pulse-blue">
+        <div class="node-icon">🌐</div>
+        <div class="node-name">API Gateway</div>
+        <div class="node-desc">REST / gRPC entry point.<br>Auth, rate-limit, routing.</div>
+        <div class="node-tags">
+          <span class="tag">FastAPI</span>
+          <span class="tag">nginx</span>
+        </div>
+      </div>
+      <div class="node blue">
+        <div class="node-icon">📋</div>
+        <div class="node-name">Job Scheduler</div>
+        <div class="node-desc">Cron & on-demand task<br>dispatch. Priority queues.</div>
+        <div class="node-tags">
+          <span class="tag">Celery Beat</span>
+        </div>
+      </div>
+      <div class="node blue">
+        <div class="node-icon">🔐</div>
+        <div class="node-name">Auth Service</div>
+        <div class="node-desc">JWT / API-key validation.<br>OAuth2 provider.</div>
+        <div class="node-tags">
+          <span class="tag">JWT</span>
+          <span class="tag">OAuth2</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- connectors -->
+  <div class="connector-row">
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       TIER 2 — MESSAGE QUEUE (RabbitMQ)
+  ══════════════════════════════════════════════════════════ -->
+  <div class="tier">
+    <div class="tier-label">Queue</div>
+    <div class="tier-content" data-tier="Message Bus — RabbitMQ Cluster">
+      <div class="node purple pulse-teal" style="flex:1; min-width:200px;">
+        <div class="node-icon">🐰</div>
+        <div class="node-name">RabbitMQ Primary</div>
+        <div class="node-desc">AMQP broker. Exchange routing:<br>direct, topic, fanout.</div>
+        <div class="node-tags">
+          <span class="tag">Primary</span>
+          <span class="tag">AMQP 0-9-1</span>
+          <span class="tag">Quorum Q</span>
+        </div>
+      </div>
+      <div class="node purple" style="flex:1; min-width:200px;">
+        <div class="node-icon">🐰</div>
+        <div class="node-name">RabbitMQ Mirror</div>
+        <div class="node-desc">HA mirror node. Auto-failover<br>on primary failure.</div>
+        <div class="node-tags">
+          <span class="tag">Mirror</span>
+          <span class="tag">HA Policy</span>
+        </div>
+      </div>
+      <div class="node purple">
+        <div class="node-icon">📬</div>
+        <div class="node-name">Dead-Letter X</div>
+        <div class="node-desc">Captures failed messages.<br>Retry backoff + DLQ.</div>
+        <div class="node-tags">
+          <span class="tag">DLX</span>
+          <span class="tag">Retry</span>
+        </div>
+      </div>
+      <div class="node purple">
+        <div class="node-icon">🔀</div>
+        <div class="node-name">Priority Queues</div>
+        <div class="node-desc">High / Normal / Low lanes.<br>Max-priority = 10.</div>
+        <div class="node-tags">
+          <span class="tag">x-max-priority</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="connector-row">
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       TIER 3 — WORKER NODES (horizontally scaled)
+  ══════════════════════════════════════════════════════════ -->
+  <div class="tier">
+    <div class="tier-label">Workers</div>
+    <div class="tier-content" data-tier="Worker Node Pool — Horizontal Auto-Scale">
+
+      <!-- Stacked visual to show scaling -->
+      <div class="worker-group">
+        <div class="worker-stack">
+          <div class="node teal">
+            <div class="node-icon">🕷️</div>
+            <div class="node-name">Crawler Worker</div>
+            <div class="node-desc">Playwright headless.<br>CAPTCHA solving, JS render.</div>
+            <div class="node-tags">
+              <span class="tag">Playwright</span>
+              <span class="tag">Stealth</span>
+            </div>
+          </div>
+          <div class="node teal"></div>
+          <div class="node teal"></div>
+        </div>
+        <div class="scale-badge">N replicas</div>
+      </div>
+
+      <div class="worker-group">
+        <div class="worker-stack">
+          <div class="node teal">
+            <div class="node-icon">🔍</div>
+            <div class="node-name">Scraper Worker</div>
+            <div class="node-desc">DOM extraction, image<br>base64, text parsing.</div>
+            <div class="node-tags">
+              <span class="tag">BeautifulSoup</span>
+              <span class="tag">httpx</span>
+            </div>
+          </div>
+          <div class="node teal"></div>
+          <div class="node teal"></div>
+        </div>
+        <div class="scale-badge">N replicas</div>
+      </div>
+
+      <div class="worker-group">
+        <div class="worker-stack">
+          <div class="node teal">
+            <div class="node-icon">🧩</div>
+            <div class="node-name">Parser Worker</div>
+            <div class="node-desc">Structure extraction,<br>data normalization.</div>
+            <div class="node-tags">
+              <span class="tag">Pydantic</span>
+              <span class="tag">LXML</span>
+            </div>
+          </div>
+          <div class="node teal"></div>
+        </div>
+        <div class="scale-badge">N replicas</div>
+      </div>
+
+      <div class="node teal">
+        <div class="node-icon">⚡</div>
+        <div class="node-name">Auto-Scaler</div>
+        <div class="node-desc">Watches queue depth.<br>Spins up/down workers.</div>
+        <div class="node-tags">
+          <span class="tag">KEDA</span>
+          <span class="tag">K8s HPA</span>
+        </div>
+      </div>
+
+      <div class="node teal">
+        <div class="node-icon">🔄</div>
+        <div class="node-name">Rate Limiter</div>
+        <div class="node-desc">Per-domain throttling.<br>Shared Redis token bucket.</div>
+        <div class="node-tags">
+          <span class="tag">Redis</span>
+          <span class="tag">Token Bucket</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="connector-row">
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line accent"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       TIER 4 — STORAGE
+  ══════════════════════════════════════════════════════════ -->
+  <div class="tier">
+    <div class="tier-label">Storage</div>
+    <div class="tier-content" data-tier="Persistence Layer">
+      <div class="node amber">
+        <div class="node-icon">🗄️</div>
+        <div class="node-name">PostgreSQL Primary</div>
+        <div class="node-desc">Jobs, results, metadata.<br>ACID compliance, JSONB.</div>
+        <div class="node-tags">
+          <span class="tag">Primary</span>
+          <span class="tag">JSONB</span>
+          <span class="tag">Partitioned</span>
+        </div>
+      </div>
+      <div class="node amber">
+        <div class="node-icon">🗄️</div>
+        <div class="node-name">PostgreSQL Replica</div>
+        <div class="node-desc">Read replica for analytics.<br>Streaming replication.</div>
+        <div class="node-tags">
+          <span class="tag">Read Replica</span>
+          <span class="tag">WAL</span>
+        </div>
+      </div>
+      <div class="node amber">
+        <div class="node-icon">⚡</div>
+        <div class="node-name">Redis Cache</div>
+        <div class="node-desc">Session state, dedup set,<br>rate-limit counters.</div>
+        <div class="node-tags">
+          <span class="tag">Cache</span>
+          <span class="tag">Sentinel</span>
+        </div>
+      </div>
+      <div class="node amber">
+        <div class="node-icon">📦</div>
+        <div class="node-name">Object Storage</div>
+        <div class="node-desc">Raw HTML snapshots,<br>screenshots, base64 blobs.</div>
+        <div class="node-tags">
+          <span class="tag">S3-compat</span>
+          <span class="tag">MinIO</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="connector-row">
+    <div class="connector-line"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+    <div class="connector-line"><div class="shaft"><div class="dot"></div></div><div class="arrowhead"></div></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       TIER 5 — MONITORING MICROSERVICES
+  ══════════════════════════════════════════════════════════ -->
+  <div class="tier">
+    <div class="tier-label">Monitoring</div>
+    <div class="tier-content" data-tier="Observability Stack">
+      <div class="node green">
+        <div class="node-icon">💚</div>
+        <div class="node-name">Health Check</div>
+        <div class="node-desc">Liveness & readiness probes.<br>Endpoint: /healthz /ready</div>
+        <div class="node-tags">
+          <span class="tag">Prometheus</span>
+          <span class="tag">Blackbox</span>
+        </div>
+      </div>
+      <div class="node green">
+        <div class="node-icon">📈</div>
+        <div class="node-name">Load Monitor</div>
+        <div class="node-desc">CPU/mem/queue depth.<br>Triggers auto-scaling.</div>
+        <div class="node-tags">
+          <span class="tag">Prometheus</span>
+          <span class="tag">Grafana</span>
+        </div>
+      </div>
+      <div class="node green">
+        <div class="node-icon">🚨</div>
+        <div class="node-name">Error Logger</div>
+        <div class="node-desc">Structured logs, stack traces.<br>Alert routing via PagerDuty.</div>
+        <div class="node-tags">
+          <span class="tag">Sentry</span>
+          <span class="tag">ELK</span>
+        </div>
+      </div>
+      <div class="node green">
+        <div class="node-icon">🔍</div>
+        <div class="node-name">Tracing</div>
+        <div class="node-desc">Distributed trace spans<br>across all microservices.</div>
+        <div class="node-tags">
+          <span class="tag">Jaeger</span>
+          <span class="tag">OpenTelemetry</span>
+        </div>
+      </div>
+      <div class="node green">
+        <div class="node-icon">🔔</div>
+        <div class="node-name">Alertmanager</div>
+        <div class="node-desc">Route alerts to Slack,<br>email, PagerDuty.</div>
+        <div class="node-tags">
+          <span class="tag">Alertmanager</span>
+          <span class="tag">Slack</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       FAILOVER & RECOVERY
+  ══════════════════════════════════════════════════════════ -->
+  <div style="margin-top:24px; padding-left:120px;">
+    <div class="failover-box">
+      <h3>⚡ Failover &amp; Recovery Mechanisms</h3>
+      <div class="failover-items">
+        <div class="failover-item"><span class="icon">🐰</span> RabbitMQ Quorum Queues — auto-elect new leader on node loss</div>
+        <div class="failover-item"><span class="icon">🗄️</span> PostgreSQL Streaming Replication — promote replica in &lt; 30s</div>
+        <div class="failover-item"><span class="icon">⚡</span> Redis Sentinel — automatic primary election, no manual steps</div>
+        <div class="failover-item"><span class="icon">🔄</span> K8s Pod Restart Policy — crashloopbackoff with exp. backoff</div>
+        <div class="failover-item"><span class="icon">📬</span> Dead-Letter Queue — failed jobs retried up to 5× then archived</div>
+        <div class="failover-item"><span class="icon">🌐</span> Multi-zone deployment — workers spread across AZs</div>
+        <div class="failover-item"><span class="icon">🔁</span> Circuit Breaker — stops cascading failures on slow targets</div>
+        <div class="failover-item"><span class="icon">💾</span> Daily DB snapshots → S3 — point-in-time recovery</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       DATA FLOW STEPS
+  ══════════════════════════════════════════════════════════ -->
+  <div class="flow-section">
+    <h2>Request Data Flow</h2>
+    <div class="flow-steps">
+      <div class="flow-step">
+        <div class="step-num">01</div>
+        <div class="step-body">
+          <h4>Job Submitted</h4>
+          <p>Client POSTs job spec to API Gateway. Auth validated. Job written to PostgreSQL with status=PENDING.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="step-num">02</div>
+        <div class="step-body">
+          <h4>Enqueue</h4>
+          <p>Scheduler reads PENDING jobs, publishes AMQP messages to RabbitMQ exchange with priority routing key.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="step-num">03</div>
+        <div class="step-body">
+          <h4>Consume</h4>
+          <p>Available Crawler Worker acknowledges message. Status updated to RUNNING. Heartbeat begins.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="step-num">04</div>
+        <div class="step-body">
+          <h4>Execute</h4>
+          <p>Worker launches Playwright, solves CAPTCHA via solver API, scrapes DOM, extracts assets.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="step-num">05</div>
+        <div class="step-body">
+          <h4>Persist</h4>
+          <p>Structured results → PostgreSQL. Raw blobs → S3/MinIO. Cache updated in Redis for dedup.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="step-num">06</div>
+        <div class="step-body">
+          <h4>Observe</h4>
+          <p>Prometheus scrapes metrics. Grafana dashboards update. Errors logged to ELK + Sentry in real-time.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Core automation
+playwright>=1.40.0
+
+# HTTP client (async, used in task3)
+httpx>=0.27.0
+
+# Solver API calls (task1, task2)
+requests>=2.31.0
+
+# Environment variables
+python-dotenv>=1.0.0
